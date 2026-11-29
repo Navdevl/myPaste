@@ -2,6 +2,18 @@
 
 Versions follow semver. The build number (CFBundleVersion) is the git commit count, stamped by `make app`.
 
+## 1.7.6 (2026-11-29)
+
+- Search ranks results: the exact phrase first, then any case, then `odd_even` / `oddEven`, then the words on
+  one line in order (`odd or even`), then the words anywhere. Ties stay most recent first.
+- Words also match a clip's source app and type: `slack naveen` finds Slack clips that mention Naveen.
+  `@slack` still keeps only Slack clips.
+- While searching, cards show the matching part of long clips with matches highlighted; links highlight the
+  match in the title and URL, and images matched by their text show a caption. Never on sensitive cards.
+- Tab completion in the search field: a faded suggestion finishes the word from your history (never from
+  sensitive clips), `/kinds`, `@apps` and `#tags`. Tab still cycles the type filter when there's nothing to accept.
+- A rotating tip on the hint line shows one power feature each time the strip opens.
+
 ## 1.7.5 (2026-11-29)
 
 - Faster with large histories: reloading 10,000 items takes ~6 ms instead of ~55 ms, so copying and

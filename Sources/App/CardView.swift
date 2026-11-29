@@ -179,13 +179,24 @@ struct CardView: View {
             } placeholder: {
                 placeholder("photo")
             }
+            .overlay(alignment: .bottom) {
+                // A search that matched text in the image (OCR): show where.
+                if let hit = model.searchPreview(item, "ocr", text: item.ocrText, limit: 160) {
+                    Text(hit).font(.system(size: 10.5)).lineLimit(2)
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+                        .padding(6)
+                        .accessibilityIdentifier("card.ocrMatch")
+                }
+            }
         case .file:
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(item.filePaths.prefix(3), id: \.self) { path in
                     HStack(spacing: 8) {
                         Image(nsImage: NSWorkspace.shared.icon(forFile: path)).resizable().frame(width: 36, height: 36)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text((path as NSString).lastPathComponent).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                            highlightable("file:\(path)", (path as NSString).lastPathComponent, excerpt: false)
+                                .font(.system(size: 12, weight: .medium)).lineLimit(1)
                             Text((path as NSString).deletingLastPathComponent.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
                                 .font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                         }
@@ -225,21 +236,28 @@ struct CardView: View {
                         }
                         .padding(.bottom, 2)
                     }
-                    if let title = item.linkTitle { Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(item.hasLinkImage ? 2 : 3) }
-                    Text(item.text ?? "").font(.system(size: 11)).foregroundStyle(.blue).lineLimit(item.hasLinkImage ? 2 : 6)
+                    if let title = item.linkTitle {
+                        highlightable("title", title, excerpt: false).font(.system(size: 13, weight: .semibold)).lineLimit(item.hasLinkImage ? 2 : 3)
+                    }
+                    highlightable("url", item.text ?? "", excerpt: false).font(.system(size: 11)).foregroundStyle(.blue).lineLimit(item.hasLinkImage ? 2 : 6)
                 }
                 .padding(.horizontal, 12).padding(.top, item.hasLinkImage ? 0 : 10)
             }
         case .code:
-            Text(String((item.text ?? "").prefix(900)))
+            highlightable("text", item.text ?? "")
                 .font(.system(size: 11, design: .monospaced)).padding(12)
         case .richText:
-            AsyncRichText(item: item, store: model.store) { Text(String((item.text ?? "").prefix(900))) }
-                .font(.system(size: 12)).padding(12)
+            // While a search matches its text, show the highlighted plain excerpt instead of the formatting.
+            if let hit = model.searchPreview(item, "text", text: item.text) {
+                Text(hit).font(.system(size: 12)).padding(12)
+            } else {
+                AsyncRichText(item: item, store: model.store) { Text(String((item.text ?? "").prefix(900))) }
+                    .font(.system(size: 12)).padding(12)
+            }
         case .email, .phone:
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: item.kind.symbol).foregroundStyle(.secondary)
-                Text(item.text ?? "").font(.system(size: 14, weight: .medium)).textSelection(.disabled)
+                highlightable("text", item.text ?? "", excerpt: false).font(.system(size: 14, weight: .medium)).textSelection(.disabled)
             }
             .padding(12)
         case .text:
@@ -296,7 +314,14 @@ struct CardView: View {
     }
 
     private var plainText: some View {
-        Text(String((item.text ?? "").prefix(900))).font(.system(size: 12.5)).padding(12)
+        highlightable("text", item.text ?? "").font(.system(size: 12.5)).padding(12)
+            .accessibilityIdentifier("card.text")
+    }
+
+    /// `text` as usual, or while searching, the part around the match with matches highlighted.
+    private func highlightable(_ field: String, _ text: String, excerpt: Bool = true) -> Text {
+        if let hit = model.searchPreview(item, field, text: text, excerpt: excerpt) { return Text(hit) }
+        return Text(String(text.prefix(900)))
     }
 
     private func placeholder(_ symbol: String) -> some View {

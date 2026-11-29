@@ -65,6 +65,19 @@ struct StripView: View {
 
     // MARK: Top bar
 
+    /// The typed text drawn invisibly, then the suggestion faded, so it lines up after the caret.
+    /// Hidden once the text is long enough that the field might scroll and break the alignment.
+    @ViewBuilder private var completionGhost: some View {
+        if let completion = model.completion, model.search.count < 34 {
+            (Text(model.search).foregroundColor(.clear) + Text(completion).foregroundColor(.secondary.opacity(0.7))
+                + Text("  ⇥").font(.system(size: 10, weight: .semibold)).foregroundColor(.secondary.opacity(0.6)))
+                .font(.system(size: 14)).lineLimit(1)
+                .allowsHitTesting(false)
+                .accessibilityIdentifier("search.completion")
+                .accessibilityLabel(completion)
+        }
+    }
+
     private var topBar: some View {
         HStack(spacing: 10) {
             HStack(spacing: 6) {
@@ -72,6 +85,8 @@ struct StripView: View {
                 TextField("Search · /img /link /code · @app · #tag", text: $model.search)
                     .textFieldStyle(.plain).font(.system(size: 14)).focused($searchFocused)
                     .frame(width: 280)
+                    .accessibilityIdentifier("search.field")
+                    .overlay(alignment: .leading) { completionGhost }
                 if case .board = model.tab, model.searchesEverywhere {
                     Text("All boards").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
                         .padding(.horizontal, 6).padding(.vertical, 2)
@@ -460,25 +475,36 @@ private struct HintLine: View {
     }
 
     var body: some View {
-        HStack(spacing: 13) {
+        HStack(spacing: 12) {
+            HStack(spacing: 5) {
+                Image(systemName: "lightbulb").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(.yellow)
+                Text(model.tip).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+            }
+            .layoutPriority(-1)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Tip: " + model.tip)
+            .accessibilityIdentifier("hint.tip")
             Spacer(minLength: 0)
-            ForEach(hints, id: \.key) { hint in
-                HStack(spacing: 4) {
-                    Text(hint.key).font(.system(size: 10, weight: .semibold, design: .rounded))
-                        .foregroundStyle(hint.tint)
-                        .padding(.horizontal, 4).padding(.vertical, 1)
-                        .background(hint.tint.opacity(0.13), in: RoundedRectangle(cornerRadius: 4))
-                    Text(hint.label).font(.system(size: 10.5)).foregroundStyle(.secondary)
+            HStack(spacing: 13) {
+                ForEach(hints, id: \.key) { hint in
+                    HStack(spacing: 4) {
+                        Text(hint.key).font(.system(size: 10, weight: .semibold, design: .rounded))
+                            .foregroundStyle(hint.tint)
+                            .padding(.horizontal, 4).padding(.vertical, 1)
+                            .background(hint.tint.opacity(0.13), in: RoundedRectangle(cornerRadius: 4))
+                        Text(hint.label).font(.system(size: 10.5)).foregroundStyle(.secondary)
+                    }
                 }
             }
+            .fixedSize()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(hints.map { "\($0.key) \($0.label)" }.joined(separator: ", "))
+            .accessibilityIdentifier("hint.line")
         }
         .opacity(model.showKeys || model.plainMode || model.editor != nil ? 0 : 0.9)
         .animation(.easeOut(duration: 0.15), value: model.showKeys)
         .padding(.horizontal, 24)
         .frame(height: 16)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(hints.map { "\($0.key) \($0.label)" }.joined(separator: ", "))
-        .accessibilityIdentifier("hint.line")
     }
 }
 

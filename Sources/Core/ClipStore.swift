@@ -149,22 +149,23 @@ public final class ClipStore {
 
     /// IDs whose text, title, OCR text, link title, file names or tags contain every whitespace-separated term.
     public func search(_ query: String) throws -> Set<Int64> {
-        let terms = query.split(whereSeparator: \.isWhitespace).map(String.init)
-        guard !terms.isEmpty else { return [] }
-        return try dbQueue.read { db in
-            var result: Set<Int64>?
-            for term in terms {
-                let ids: Set<Int64>
+        let sets = try termMatches(SearchRanker.terms(query))
+        guard var result = sets.first else { return [] }
+        for ids in sets.dropFirst() { result.formIntersection(ids) }
+        return result
+    }
+
+    /// For each term, the ids whose indexed text contains it (case-insensitive substring).
+    public func termMatches(_ terms: [String]) throws -> [Set<Int64>] {
+        try dbQueue.read { db in
+            try terms.map { term in
                 if term.count >= 3 {
                     let quoted = "\"" + term.replacingOccurrences(of: "\"", with: "\"\"") + "\""
-                    ids = Set(try Int64.fetchAll(db, sql: "SELECT rowid FROM item_fts WHERE item_fts MATCH ?", arguments: [quoted]))
-                } else {
-                    let like = "%" + term.replacingOccurrences(of: "%", with: "\\%").replacingOccurrences(of: "_", with: "\\_") + "%"
-                    ids = Set(try Int64.fetchAll(db, sql: "SELECT rowid FROM item_fts WHERE body LIKE ? ESCAPE '\\'", arguments: [like]))
+                    return Set(try Int64.fetchAll(db, sql: "SELECT rowid FROM item_fts WHERE item_fts MATCH ?", arguments: [quoted]))
                 }
-                result = result.map { $0.intersection(ids) } ?? ids
+                let like = "%" + term.replacingOccurrences(of: "%", with: "\\%").replacingOccurrences(of: "_", with: "\\_") + "%"
+                return Set(try Int64.fetchAll(db, sql: "SELECT rowid FROM item_fts WHERE body LIKE ? ESCAPE '\\'", arguments: [like]))
             }
-            return result ?? []
         }
     }
 

@@ -258,7 +258,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         case (kVK_DownArrow, .command), (kVK_End, _): model.selectEdge(last: true); return true
         case (kVK_Tab, .control): model.switchTab(1); return true
         case (kVK_Tab, [.control, .shift]): model.switchTab(-1); return true
-        case (kVK_Tab, []): model.cycleKindFilter(1); return true
+        case (kVK_Tab, []): if !model.acceptCompletion() { model.cycleKindFilter(1) }; return true
         case (kVK_Tab, .shift): model.cycleKindFilter(-1); return true
 
         // Paste / preview

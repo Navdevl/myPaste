@@ -10,7 +10,7 @@
 | ⇧⌘C again, ⌃Tab / ⌃⇧Tab | Next / previous board |
 | ⌃⌃ (double-tap Control) | Pin picker for the selected card; outside the strip, for your latest copy |
 | ⌘↑ ⌘↓ (Home/End) | First / last card |
-| Tab / ⇧Tab | Cycle the type filter |
+| Tab / ⇧Tab | Accept the faded completion in the search field; otherwise cycle the type filter |
 | ⌥0–9 | History / Nth pinboard |
 | ↩ / ⇧↩ | Paste / paste as plain text |
 | ⌘1–9 (⇧ for plain) | Quick paste the Nth card |
@@ -30,15 +30,33 @@
 Hold ⇧ in the strip for plain-text mode: ↩, ⌘1–9 and double-click all paste without formatting.
 Hover a card to get its ✕ delete button and ⌘1–9 badge; the smart-action chip shows its ⌘J key.
 The hint line at the bottom right always lists the usual keys for the selected card; ⌘M opens its menu with the rest.
+On its left, a tip about a power feature changes each time the strip opens.
 Drag a card onto a pinboard tab to pin it. Right-click a card for everything else.
 
 ## Search
 
 Search covers History and every pinboard, whichever tab is open (Settings → Appearance → Pinboards →
-Search everywhere). Words match text, titles, file names, link titles and text in images.
+Search everywhere). Words match text, titles, file names, link titles and text in images, ignoring case, and
+also the start of a word in the clip's source app or type: `slack naveen` finds clips copied from Slack that
+mention Naveen.
+
+Results are ordered best match first, then most recent. For `odd even`:
+
+1. `odd even` exactly as typed, then in any case (`ODD Even`)
+2. with `_ - . /` or camelCase between the words: `odd_even`, `oddEven`
+3. both words on one line, in order: `odd or even`
+4. both words anywhere in the clip
+5. a word that only matched the app or type ranks just below the same match in the text
+
+While searching, cards show the matching part of long clips (a couple of lines above the match) with every
+match highlighted, and link cards highlight it in the title and URL. Images matched by their text show a
+caption with the match. Sensitive cards never get highlights or excerpts.
+
+As you type, a faded completion finishes the word from words in your history (never from sensitive clips),
+and also `/kinds`, `@apps` and `#tags`; Tab accepts it.
 
 - `/img` `/link` `/code` `/text` `/rich` `/file` `/color` `/email` `/phone` `/secret` filter by type (prefixes work: `/im`)
-- `@slack` filters by source app
+- `@slack` keeps only clips from that app (a plain `slack` also matches text that mentions it)
 - `#tag` filters by tag
 
 Tokens combine, e.g. `/code #sql users`.

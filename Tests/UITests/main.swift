@@ -135,7 +135,7 @@ func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) async {
 }
 
 enum K {
-    static let ret: CGKeyCode = 36, esc: CGKeyCode = 53, space: CGKeyCode = 49, right: CGKeyCode = 124
+    static let ret: CGKeyCode = 36, esc: CGKeyCode = 53, space: CGKeyCode = 49, right: CGKeyCode = 124, left: CGKeyCode = 123
     static let delete: CGKeyCode = 51, two: CGKeyCode = 19, j: CGKeyCode = 38, k: CGKeyCode = 40, z: CGKeyCode = 6, o: CGKeyCode = 31
 }
 
@@ -384,6 +384,64 @@ func runAll() async {
         check(await waitFor(2) { activeTab() == "History" }, "⌃Tab wrapped to History (got \(activeTab() ?? "nil"))")
         await key(48, [.maskControl, .maskShift])
         check(await waitFor(2) { activeTab() == "Pinned" }, "⌃⇧Tab went back to Pinned (got \(activeTab() ?? "nil"))")
+        await closePanel()
+    }
+
+    await test("search field: ⌥⌫ deletes a word, ⌘⌫ the line, ⌥← / ⌘← move the caret") {
+        check(await openPanel(), "strip is visible")
+        guard let field = await element("search.field", timeout: 3) else { check(false, "search field found"); return }
+        func value() -> String { field.value ?? "" }
+        systemEvents(["keystroke \"alpha beta gamma\""])
+        check(await waitFor(2) { value() == "alpha beta gamma" }, "typed (got \"\(value())\")")
+        await key(K.delete, .maskAlternate) // ⌥⌫
+        check(await waitFor(2) { value() == "alpha beta " }, "⌥⌫ deleted the last word (got \"\(value())\")")
+        await key(K.left, .maskAlternate)   // ⌥← to before "beta"
+        systemEvents(["keystroke \"X\""])
+        check(await waitFor(2) { value() == "alpha Xbeta " }, "⌥← moved back a word (got \"\(value())\")")
+        await key(K.left, .maskCommand)     // ⌘← to the start
+        systemEvents(["keystroke \"Y\""])
+        check(await waitFor(2) { value() == "Yalpha Xbeta " }, "⌘← moved to the start (got \"\(value())\")")
+        await key(K.right, .maskCommand)    // ⌘→ to the end
+        await key(K.delete, .maskCommand)   // ⌘⌫
+        check(await waitFor(2) { value().isEmpty }, "⌘⌫ deleted to the start (got \"\(value())\")")
+        check(elements("strip").count > 0, "the strip stayed open")
+        await closePanel()
+    }
+
+    await test("search: exact phrase ranks first, Tab completes a word, long clips show the matching lines") {
+        // Oldest first, so recency alone would put the loose matches ahead of the exact one.
+        await copy("[uitest] rank odd even exact")
+        await copy("[uitest] rank odd_or_even loose")
+        await copy("[uitest] rank even then odd")
+        await copy((1...40).map { "[uitest] filler line \($0)" }.joined(separator: "\n") + "\nzanzibarneedle here\nafter")
+        await focusTarget()
+        check(await openPanel(), "strip is visible")
+        guard let field = await element("search.field", timeout: 3) else { check(false, "search field found"); return }
+
+        systemEvents(["keystroke \"zanzi\""])
+        check(await waitFor(3) { elements("search.completion").contains { text(of: $0) == "barneedle" } },
+              "faded completion offered (got \(elements("search.completion").map { text(of: $0) }))")
+        await key(48) // Tab
+        check(await waitFor(2) { field.value == "zanzibarneedle " }, "Tab accepted it (got \"\(field.value ?? "")\")")
+        check(await waitFor(2) { elements("card.text").contains { text(of: $0).hasPrefix("[uitest] filler line 39") && text(of: $0).contains("zanzibarneedle") } },
+              "card shows the lines around the match (got \(elements("card.text").map { text(of: $0).prefix(40) }))")
+
+        await key(K.delete, .maskCommand) // ⌘⌫ clears the field
+        systemEvents(["keystroke \"rank odd even\""])
+        await sleep(0.4)
+        await key(K.ret)
+        check(await waitFor { textView.string == "[uitest] rank odd even exact" }, "↩ pasted the exact phrase match (got \"\(textView.string)\")")
+    }
+
+    await test("hint line shows a tip, and it changes on the next open") {
+        check(await openPanel(), "strip is visible")
+        guard let first = await element("hint.tip", timeout: 3) else { check(false, "tip shown"); return }
+        let a = text(of: first)
+        check(a.hasPrefix("Tip: "), "tip labelled (got \"\(a)\")")
+        await closePanel()
+        check(await openPanel(), "strip is visible again")
+        let b = await element("hint.tip", timeout: 3).map { text(of: $0) } ?? ""
+        check(!b.isEmpty && b != a, "a different tip (got \"\(a)\" then \"\(b)\")")
         await closePanel()
     }
 

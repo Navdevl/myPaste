@@ -31,7 +31,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var pinboards: [Pinboard] = []
     @Published private(set) var visible: [ClipItem] = []
     @Published var tab: Tab = .history { didSet { if tab != oldValue { recompute(resetSelection: true) } } }
-    @Published var search = "" { didSet { if search != oldValue { recompute(resetSelection: true) } } }
+    @Published var search = "" { didSet { if search != oldValue { recompute(resetSelection: true); updateCompletion() } } }
+    /// Faded text after the caret that finishes the word being typed; Tab accepts it.
+    @Published private(set) var completion: String?
     @Published var kindFilter: KindFilter = .all { didSet { if kindFilter != oldValue { recompute(resetSelection: true) } } }
     @Published var appFilter: String? { didSet { if appFilter != oldValue { recompute(resetSelection: true) } } }
     @Published var selectedID: Int64? { didSet { if selectedID != oldValue { revealSelection() } } }
@@ -68,6 +70,8 @@ final class AppModel: ObservableObject {
 
     private var chipCache: [String: [SmartChip]] = [:]
     private var indexByID: [Int64: Int] = [:]
+    /// Full-text terms of the current search, for highlighting on cards. Empty when not searching text.
+    private(set) var searchTerms: [String] = []
     /// Distinct source apps across all items, most recent first, for the app filter menu. Built on reload.
     private(set) var sourceApps: [(id: String, name: String)] = []
 
@@ -80,6 +84,66 @@ final class AppModel: ObservableObject {
         let chips = SmartDetector.chips(for: text)
         chipCache[key] = chips
         return chips
+    }
+
+    private var previewCache: [String: AttributedString?] = [:]
+
+    // MARK: Completion
+
+    private var completer: Completer?
+    private var completerStale = true
+    private var completerBuilding = false
+
+    /// Built lazily off the main thread the first time you type after history changed (~50 ms at 10k items).
+    private func updateCompletion() {
+        guard !search.isEmpty else { completion = nil; return }
+        if completerStale, !completerBuilding {
+            completerBuilding = true
+            completerStale = false
+            let snapshot = items
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let built = Completer(items: snapshot)
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.completer = built
+                    self.completerBuilding = false
+                    self.updateCompletion() // picks up a reload that happened meanwhile, too
+                }
+            }
+        }
+        completion = completer?.suffix(for: search)
+    }
+
+    /// Tab: take the suggestion and start the next word. False when there was nothing to accept.
+    func acceptCompletion() -> Bool {
+        guard let completion else { return false }
+        search += completion + " "
+        return true
+    }
+
+    /// Search-aware preview of one of a card's texts: the part around the best match (when `excerpt`), with
+    /// every match highlighted. nil when not searching, for sensitive items (a search must never surface
+    /// what a card blurs or masks), or when this text has no match, so the card renders it as usual.
+    func searchPreview(_ item: ClipItem, _ field: String, text: String?, excerpt: Bool = true, limit: Int = 900) -> AttributedString? {
+        guard !searchTerms.isEmpty, !item.isSensitive, let text, !text.isEmpty else { return nil }
+        let key = "\(item.id)|\(field)"
+        if let cached = previewCache[key] { return cached }
+        let shown = String(((excerpt ? SearchRanker.excerpt(of: text, terms: searchTerms) : nil) ?? text).prefix(limit))
+        let ranges = SearchRanker.matchRanges(in: shown, terms: searchTerms)
+        var result: AttributedString?
+        if !ranges.isEmpty {
+            var attr = AttributedString(shown)
+            for r in ranges {
+                guard let ar = Range(r, in: attr) else { continue }
+                // Find-in-page style: legible on any card or theme.
+                attr[ar].backgroundColor = Color.yellow.opacity(0.85)
+                attr[ar].foregroundColor = .black
+                attr[ar].inlinePresentationIntent = .stronglyEmphasized
+            }
+            result = attr
+        }
+        previewCache[key] = .some(result)
+        return result
     }
 
     /// ⌘J / chip click: links open directly; text results open ⌘K with the suggestion highlighted.
@@ -133,6 +197,8 @@ final class AppModel: ObservableObject {
 
     func reload() {
         if chipCache.count > 2000 { chipCache.removeAll() }
+        previewCache.removeAll()
+        completerStale = true
         let loaded = Perf.measure("reload") { (try? store.allItems()) ?? [] }
         indexByID = Dictionary(uniqueKeysWithValues: loaded.enumerated().map { ($1.id, $0) })
         sourceApps = Self.sourceApps(in: loaded)
@@ -164,10 +230,14 @@ final class AppModel: ObservableObject {
 
         let q = query
         list = list.filter(q.matches)
-        if !q.text.isEmpty {
-            let ids = (try? store.search(q.text)) ?? []
-            list = list.filter { ids.contains($0.id) }
+        let terms = SearchRanker.terms(q.text)
+        if !terms.isEmpty {
+            // Text matches from the index, or a word of the item's app/kind; best matches first.
+            let textMatches = (try? store.termMatches(terms)) ?? terms.map { _ in [] }
+            list = SearchRanker.rank(list, terms: terms, textMatches: textMatches)
         }
+        if terms != searchTerms { previewCache.removeAll() }
+        searchTerms = terms
         visible = list
         if resetSelection { renderLimit = Self.renderPage }
         if resetSelection || selectedID == nil || !list.contains(where: { $0.id == selectedID }) {
@@ -236,7 +306,33 @@ final class AppModel: ObservableObject {
         kindFilter = order[(idx + delta + order.count) % order.count]
     }
 
+    /// Power-user tips under the cards, one per open.
+    static let tips = [
+        "@slack keeps only clips from Slack; plain \u{201C}slack\u{201D} also matches text",
+        "Tab finishes the word you're typing",
+        "/img /link /code filter by kind · Tab cycles kinds",
+        "Searching \u{201C}odd even\u{201D} also finds odd_or_even, exact matches first",
+        "#tag finds tagged clips · ⌘T tags the selected one",
+        "⌘1–9 pastes the nth card without moving the selection",
+        "Hold ⇧ to paste without formatting",
+        "Double-⌃ pins your latest copy from any app",
+        "⌘K has transforms: pretty JSON, case changes, URL encode…",
+        "⌥1–9 jumps to a pinboard · ⌥0 back to History",
+        "Space previews the selected card",
+        "⌘Z brings back a card you just deleted",
+        "⌘E edits a card's text · ⌘R gives it a name",
+        "Pinned cards are never pruned from history",
+    ]
+    @Published private(set) var tip = AppModel.tips[0]
+
+    private func rotateTip() {
+        let next = AppDefaults.store.integer(forKey: "tipIndex") + 1
+        AppDefaults.store.set(next, forKey: "tipIndex")
+        tip = Self.tips[next % Self.tips.count]
+    }
+
     func prepareForShow() {
+        rotateTip()
         now = Date()
         editor = nil
         quickLookID = nil
