@@ -21,7 +21,8 @@ enum Editor: Equatable {
     case cardMenu(Int64)
 }
 
-/// UI state for the strip: all items in memory (≤ a few thousand), filtered on the main thread.
+/// UI state for the strip: all items in memory (up to ~10k), filtered on the main thread. The strip only
+/// renders a growing prefix of the filtered list (`rendered`), so SwiftUI never diffs thousands of cards.
 final class AppModel: ObservableObject {
     let store: ClipStore
     let prefs: Preferences
@@ -33,7 +34,10 @@ final class AppModel: ObservableObject {
     @Published var search = "" { didSet { if search != oldValue { recompute(resetSelection: true) } } }
     @Published var kindFilter: KindFilter = .all { didSet { if kindFilter != oldValue { recompute(resetSelection: true) } } }
     @Published var appFilter: String? { didSet { if appFilter != oldValue { recompute(resetSelection: true) } } }
-    @Published var selectedID: Int64?
+    @Published var selectedID: Int64? { didSet { if selectedID != oldValue { revealSelection() } } }
+    /// How many of `visible` the strip renders. Grows a page at a time as you scroll or select further right.
+    @Published private(set) var renderLimit = AppModel.renderPage
+    static let renderPage = 150
     @Published var editor: Editor?
     @Published var quickLookID: Int64?
     @Published var hoveredID: Int64?
@@ -63,6 +67,9 @@ final class AppModel: ObservableObject {
     var onOpenURL: ((URL) -> Void)?
 
     private var chipCache: [String: [SmartChip]] = [:]
+    private var indexByID: [Int64: Int] = [:]
+    /// Distinct source apps across all items, most recent first, for the app filter menu. Built on reload.
+    private(set) var sourceApps: [(id: String, name: String)] = []
 
     /// Smart suggestions for a card. Cached per content; masked identifiers never get chips.
     func chips(for item: ClipItem) -> [SmartChip] {
@@ -126,7 +133,10 @@ final class AppModel: ObservableObject {
 
     func reload() {
         if chipCache.count > 2000 { chipCache.removeAll() }
-        items = Perf.measure("reload") { (try? store.allItems()) ?? [] }
+        let loaded = Perf.measure("reload") { (try? store.allItems()) ?? [] }
+        indexByID = Dictionary(uniqueKeysWithValues: loaded.enumerated().map { ($1.id, $0) })
+        sourceApps = Self.sourceApps(in: loaded)
+        items = loaded
         pinboards = (try? store.pinboards()) ?? []
         if case .board(let id) = tab, !pinboards.contains(where: { $0.id == id }) { tab = .history }
         recompute(resetSelection: false)
@@ -159,16 +169,30 @@ final class AppModel: ObservableObject {
             list = list.filter { ids.contains($0.id) }
         }
         visible = list
+        if resetSelection { renderLimit = Self.renderPage }
         if resetSelection || selectedID == nil || !list.contains(where: { $0.id == selectedID }) {
             selectedID = list.first?.id
         }
+    }
+
+    var rendered: ArraySlice<ClipItem> { visible.prefix(renderLimit) }
+
+    /// A card scrolled into view near the end of what's rendered: render the next page.
+    func cardAppeared(at index: Int) {
+        if index >= renderLimit - 30, renderLimit < visible.count { renderLimit += Self.renderPage }
+    }
+
+    /// Keyboard selection can jump past the rendered window (→ held down, ⌘→); grow it to include the card.
+    private func revealSelection() {
+        guard let id = selectedID, let i = visible.firstIndex(where: { $0.id == id }), i >= renderLimit else { return }
+        renderLimit = (i / Self.renderPage + 1) * Self.renderPage
     }
 
     // MARK: Selection
 
     var selectedItem: ClipItem? { visible.first { $0.id == selectedID } }
 
-    func item(_ id: Int64) -> ClipItem? { items.first { $0.id == id } }
+    func item(_ id: Int64) -> ClipItem? { indexByID[id].map { items[$0] } }
 
     /// All user-driven selection changes go through here: glide animation + haptic tick when enabled.
     func select(_ id: Int64?) {
@@ -225,16 +249,14 @@ final class AppModel: ObservableObject {
         entranceToken += 1
     }
 
-    /// Distinct source apps across all items, most recent first, for the app filter menu.
-    var sourceApps: [(id: String, name: String)] {
+    private static func sourceApps(in items: [ClipItem]) -> [(id: String, name: String)] {
         var seen = Set<String>()
-        var out: [(String, String)] = []
+        var out: [(id: String, name: String)] = []
         for item in items {
-            guard let id = item.sourceBundleID, !seen.contains(id) else { continue }
-            seen.insert(id)
-            out.append((id, item.sourceAppName ?? id))
+            guard let id = item.sourceBundleID, seen.insert(id).inserted else { continue }
+            out.append((id: id, name: item.sourceAppName ?? id))
         }
-        return out.map { (id: $0.0, name: $0.1) }
+        return out
     }
 
     // MARK: Paste / copy

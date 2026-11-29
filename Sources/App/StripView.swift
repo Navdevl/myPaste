@@ -178,8 +178,9 @@ struct StripView: View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 14) {
-                    ForEach(Array(model.visible.enumerated()), id: \.element.id) { idx, item in
+                    ForEach(Array(model.rendered.enumerated()), id: \.element.id) { idx, item in
                         CardView(item: item, index: idx).id(item.id)
+                            .onAppear { model.cardAppeared(at: idx) }
                             .transition(.asymmetric(insertion: .scale(scale: 0.85).combined(with: .opacity),
                                                     removal: .scale(scale: 0.5).combined(with: .opacity)))
                     }

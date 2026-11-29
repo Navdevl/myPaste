@@ -23,8 +23,8 @@ final class Enrichment {
 
     /// Catch up on items captured while a feature was off, or before a crash.
     func backfill() {
-        guard let items = try? store.allItems() else { return }
-        for item in items.prefix(200) { process(item) }
+        guard let items = try? store.allItems(limit: 200) else { return }
+        items.forEach(process)
     }
 
     private func recognizeText(_ item: ClipItem) {

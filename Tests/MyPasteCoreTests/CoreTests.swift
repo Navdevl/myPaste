@@ -157,6 +157,46 @@ private func reason(_ s: String) -> SensitiveDetector.Reason? { SensitiveDetecto
         #expect(try store.item(id: s) == nil)
     }
 
+    /// item(from:) reads columns by position; every field must come back from where it was written.
+    @Test func itemRoundTripsEveryColumn() throws {
+        let store = try ClipStore(directory: dir)
+        let file = try store.insert(NewCapture(kind: .file, text: "a.txt", filePaths: ["/tmp/a.txt", "/tmp/b.txt"],
+                                               sourceBundleID: "com.apple.finder", sourceAppName: "Finder", contentHash: "f"),
+                                    sensitiveTTL: nil, now: t0)
+        let link = try store.insert(NewCapture(kind: .link, text: "https://example.com", rtf: Data([1]), contentHash: "l"),
+                                    sensitiveTTL: nil, now: t0.addingTimeInterval(1))
+        try store.rename(link, title: "Renamed")
+        try store.setLinkPreview(link, title: "Example", imagePNG: Data([1]), iconPNG: Data([2]))
+        let img = try store.insert(NewCapture(kind: .image, text: nil, imagePNG: Data([1, 2]), imageWidth: 640, imageHeight: 480,
+                                              contentHash: "i"), sensitiveTTL: nil, now: t0.addingTimeInterval(2))
+        try store.setOCRText(img, "hello")
+        let otp = try store.insert(NewCapture(kind: .text, text: "482913", contentHash: "o", sensitiveReason: "otp"),
+                                   sensitiveTTL: 600, now: t0.addingTimeInterval(3))
+        try store.setTags(otp, ["work"])
+
+        let all = Dictionary(uniqueKeysWithValues: try store.allItems().map { ($0.id, $0) })
+        for id in [file, link, img, otp] { #expect(all[id] == (try store.item(id: id))) }
+
+        let f = all[file]!
+        #expect(f.kind == .file && f.filePaths == ["/tmp/a.txt", "/tmp/b.txt"] && f.text == "a.txt")
+        #expect(f.sourceBundleID == "com.apple.finder" && f.sourceAppName == "Finder" && f.contentHash == "f")
+        #expect(f.createdAt == t0 && f.lastUsedAt == t0 && !f.uuid.isEmpty)
+        let l = all[link]!
+        #expect(l.kind == .link && l.title == "Renamed" && l.linkTitle == "Example" && l.hasRTF && !l.hasHTML)
+        #expect(l.hasLinkImage && l.hasLinkIcon && l.linkFetched)
+        let i = all[img]!
+        #expect(i.kind == .image && i.hasImage && i.imageWidth == 640 && i.imageHeight == 480 && i.ocrText == "hello" && i.byteSize == 2)
+        let o = all[otp]!
+        #expect(o.isSensitive && o.sensitiveReason == "otp" && o.expiresAt == t0.addingTimeInterval(603) && o.tags == ["work"])
+    }
+
+    @Test func allItemsLimit() throws {
+        let store = try ClipStore(directory: dir)
+        for i in 0..<5 { _ = try text(store, "item \(i)", hash: "h\(i)", at: Double(i)) }
+        #expect(try store.allItems(limit: 2).map(\.text) == ["item 4", "item 3"])
+        #expect(try store.allItems().count == 5)
+    }
+
     @Test func sensitiveNeverExpiresWithoutTTL() throws {
         let store = try ClipStore(directory: dir)
         let s = try store.insert(NewCapture(kind: .text, text: "482913", contentHash: "s", sensitiveReason: "otp"),

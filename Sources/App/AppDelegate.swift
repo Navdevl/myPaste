@@ -55,7 +55,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         model = AppModel(store: store, prefs: prefs)
-        store.onChange = { [weak self] in self?.model.scheduleReload() }
+        // Writes can come from background queues (startup maintenance, backup import); the model is main-thread only.
+        store.onChange = { [weak self] in
+            if Thread.isMainThread { self?.model.scheduleReload() }
+            else { DispatchQueue.main.async { self?.model.scheduleReload() } }
+        }
         monitor = PasteboardMonitor(prefs: prefs)
         enrichment = Enrichment(store: store, prefs: prefs)
         panel = PanelController(model: model)
@@ -78,14 +82,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         setupStatusItem()
         monitor.start()
 
-        // Catch identifiers in history captured before the detector knew about them.
-        do {
-            let flagged = try store.rescanSensitive(ttl: prefs.sensitiveTTL)
-            if flagged > 0 { AppLog.info("Rescan flagged \(flagged) existing items as sensitive") }
-            try store.syncSensitiveExpiry(ttl: prefs.sensitiveTTL)
-            try store.prune(prefs.retention)
-        } catch {
-            AppLog.error("Startup maintenance failed", error)
+        // Off the main thread: at 10k items the rescan alone takes ~400 ms. It only runs when the detector's
+        // rules changed since the last rescan, to catch identifiers captured before the detector knew them.
+        let ttl = prefs.sensitiveTTL, retention = prefs.retention
+        let rescan = AppDefaults.store.integer(forKey: "sensitiveRescanVersion") != SensitiveDetector.version
+        DispatchQueue.global(qos: .utility).async { [store] in
+            guard let store else { return }
+            do {
+                if rescan {
+                    let flagged = try store.rescanSensitive(ttl: ttl)
+                    if flagged > 0 { AppLog.info("Rescan flagged \(flagged) existing items as sensitive") }
+                    DispatchQueue.main.async { AppDefaults.store.set(SensitiveDetector.version, forKey: "sensitiveRescanVersion") }
+                }
+                try store.syncSensitiveExpiry(ttl: ttl)
+                try store.prune(retention)
+            } catch {
+                AppLog.error("Startup maintenance failed", error)
+            }
         }
         // @Published emits before the property changes, so use the emitted value, not prefs.sensitiveTTL.
         sensitiveExpiryObserver = prefs.$sensitiveMinutes.dropFirst().removeDuplicates().sink { [weak self] minutes in

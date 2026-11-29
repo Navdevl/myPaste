@@ -3,6 +3,10 @@ import Foundation
 /// Heuristics for clipboard text that looks like a secret. False positives only cost a blur and
 /// an early expiry, so this leans towards flagging.
 public enum SensitiveDetector {
+    /// Bump whenever detection rules change: on the next launch the app rescans existing history once
+    /// (ClipStore.rescanSensitive), instead of running the detector over every item on every launch.
+    public static let version = 1
+
     public enum Reason: String, Sendable {
         case otp, apiKey, card, jwt, privateKey, password
         // Indian identifiers (KYC / banking): always masked in previews, not just blurred.

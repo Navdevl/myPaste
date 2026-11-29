@@ -2,6 +2,14 @@
 
 Versions follow semver. The build number (CFBundleVersion) is the git commit count, stamped by `make app`.
 
+## 1.7.5 (2026-11-29)
+
+- Faster with large histories: reloading 10,000 items takes ~6 ms instead of ~55 ms, so copying and
+  opening the strip stay instant now that history keeps up to 10,000 items.
+- The strip renders cards a page at a time and loads more as you scroll or arrow further right.
+- Launch no longer re-checks every item for sensitive content each time; it does that once after the
+  detection rules change, and in the background. Imported backups are checked right after import.
+
 ## 1.7.4 (2026-11-29)
 
 - Sensitive items no longer expire by default. They are still blurred or masked, but stay in history like

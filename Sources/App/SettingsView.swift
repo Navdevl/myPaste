@@ -676,9 +676,11 @@ private struct BackupPane: View {
             url = picked
         }
         busy = true
-        let store = model.store
+        let store = model.store, ttl = model.prefs.sensitiveTTL
         Task.detached {
             let result = Result { try BackupArchive.importArchive(url, into: store) }
+            // Launch no longer rescans every time, so check imported items (maybe from an older detector) now.
+            if case .success = result { _ = try? store.rescanSensitive(ttl: ttl) }
             await MainActor.run {
                 busy = false
                 switch result {
