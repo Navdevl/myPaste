@@ -313,55 +313,94 @@ public enum SearchRanker {
 
     // MARK: Highlighting
 
-    /// Case-insensitive occurrences of any term in `text`, sorted and merged where they overlap.
-    /// Short and connecting words ("to", "and") only count as whole words, so "candy" isn't lit up.
-    public static func matchRanges(in text: String, terms: [String], limit: Int = 200) -> [Range<String.Index>] {
-        var ranges: [Range<String.Index>] = []
-        for term in terms where !term.isEmpty {
+    public struct Highlight: Equatable, Sendable {
+        public let range: Range<String.Index>
+        /// The phrase (or the longest part of it) that made the clip match, as opposed to a lone word.
+        public let strong: Bool
+    }
+
+    /// What to light up on a card, in text order. Occurrences of the whole phrase, or else of its longest
+    /// part (two or more neighbouring words on a word boundary), are strong; the query's other words are
+    /// light. Connecting words ("the", "and") are only lit inside a phrase, unless the query has nothing else.
+    public static func highlights(in text: String, terms: [String], limit: Int = 200) -> [Highlight] {
+        let words = terms.filter { !$0.isEmpty }
+        guard !words.isEmpty else { return [] }
+        let strong = phraseOccurrences(in: text, terms: words, limit: limit)
+        let onlyConnecting = words.allSatisfy { optionalWords.contains($0.lowercased()) }
+        var light: [Range<String.Index>] = []
+        for term in words where words.count > 1 && (onlyConnecting || !optionalWords.contains(term.lowercased())) {
             let wholeOnly = term.count <= 2 || optionalWords.contains(term.lowercased())
             var from = text.startIndex
-            while ranges.count < limit, let r = text.range(of: term, options: .caseInsensitive, range: from..<text.endIndex) {
-                if !wholeOnly || boundaryFit(r, in: text) == 1 { ranges.append(r) }
+            while light.count < limit, let r = text.range(of: term, options: .caseInsensitive, range: from..<text.endIndex) {
+                if (!wholeOnly || boundaryFit(r, in: text) == 1), !strong.contains(where: { $0.overlaps(r) }) { light.append(r) }
                 from = r.upperBound
             }
         }
-        ranges.sort { $0.lowerBound < $1.lowerBound }
-        var merged: [Range<String.Index>] = []
-        for r in ranges {
-            if let last = merged.last, r.lowerBound <= last.upperBound {
-                merged[merged.count - 1] = last.lowerBound..<max(last.upperBound, r.upperBound)
-            } else {
-                merged.append(r)
-            }
-        }
-        return merged
+        let all = strong.map { Highlight(range: $0, strong: true) } + light.map { Highlight(range: $0, strong: false) }
+        return merged(all.sorted { $0.range.lowerBound < $1.range.lowerBound })
     }
 
-    /// The part of `text` worth showing for a search: from `contextBefore` lines above the line matching
-    /// the most terms, and on a long line from just before the match ("…" marks the cut). nil when the
-    /// match is already within the first `visibleChars` characters, so the card can show the text as is.
-    public static func excerpt(of text: String, terms: [String], contextBefore: Int = 2, visibleChars: Int = 300) -> String? {
-        guard !terms.isEmpty else { return nil }
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
-        var best: (line: Int, hits: Int)?
-        for (i, line) in lines.enumerated() {
-            let hits = terms.reduce(0) { $0 + (line.range(of: $1, options: .caseInsensitive) != nil ? 1 : 0) }
-            if hits > (best?.hits ?? 0) { best = (i, hits) }
-            if hits == terms.count { break }
+    /// Ranges of `highlights`, strong and light alike.
+    public static func matchRanges(in text: String, terms: [String], limit: Int = 200) -> [Range<String.Index>] {
+        highlights(in: text, terms: terms, limit: limit).map(\.range)
+    }
+
+    /// Occurrences of the longest run of neighbouring query words found in `text`: the whole phrase if it's
+    /// there, else every part of the longest length that is. Runs must touch a word boundary ("c-and jerry-can"
+    /// doesn't count). A one-word query is its own phrase; short words then only count whole.
+    static func phraseOccurrences(in text: String, terms: [String], limit: Int) -> [Range<String.Index>] {
+        let n = terms.count
+        for k in stride(from: n, through: n == 1 ? 1 : 2, by: -1) {
+            var found: [Range<String.Index>] = []
+            for start in 0...(n - k) {
+                let phrase = terms[start..<(start + k)].joined(separator: " ")
+                let wholeOnly = k == 1 && (phrase.count <= 2 || optionalWords.contains(phrase.lowercased()))
+                var from = text.startIndex
+                while found.count < limit, let r = text.range(of: phrase, options: .caseInsensitive, range: from..<text.endIndex) {
+                    let fit = boundaryFit(r, in: text)
+                    if wholeOnly ? fit == 1 : (k == 1 || fit > 0), !found.contains(where: { $0.overlaps(r) }) { found.append(r) }
+                    from = r.upperBound
+                }
+            }
+            if !found.isEmpty { return found.sorted { $0.lowerBound < $1.lowerBound } }
         }
-        guard let best else { return nil }
-        let start = max(0, best.line - contextBefore)
-        let out = lines[start...].joined(separator: "\n")
-        // Where the matching line begins inside `out`, then the first term on it.
-        let lineOffset = lines[start..<best.line].reduce(0) { $0 + $1.count + 1 }
-        let lineStart = out.index(out.startIndex, offsetBy: lineOffset)
-        let match = terms.compactMap { out.range(of: $0, options: .caseInsensitive, range: lineStart..<out.endIndex) }
-            .min { $0.lowerBound < $1.lowerBound }
-        guard let match else { return start > 0 ? out : nil }
-        if out.distance(from: out.startIndex, to: match.lowerBound) <= visibleChars { return start > 0 ? out : nil }
+        return []
+    }
+
+    /// Joins overlapping or touching highlights; a join is strong if either side was.
+    static func merged(_ sorted: [Highlight]) -> [Highlight] {
+        var out: [Highlight] = []
+        for h in sorted {
+            if let last = out.last, h.range.lowerBound <= last.range.upperBound {
+                out[out.count - 1] = Highlight(range: last.range.lowerBound..<max(last.range.upperBound, h.range.upperBound),
+                                               strong: last.strong || h.strong)
+            } else {
+                out.append(h)
+            }
+        }
+        return out
+    }
+
+    /// The part of `text` worth showing for a search: from `contextBefore` lines above the best match (the
+    /// phrase, or else the first lit word), and on a long line from just before it ("…" marks the cut).
+    /// nil when the match is already within the first `visibleChars` characters, so the text shows as is.
+    public static func excerpt(of text: String, terms: [String], contextBefore: Int = 2, visibleChars: Int = 300) -> String? {
+        let lit = highlights(in: text, terms: terms)
+        guard let anchor = (lit.first(where: \.strong) ?? lit.first)?.range else { return nil }
+        // Start of the anchor's line, then back `contextBefore` more lines.
+        var lineStart = text[..<anchor.lowerBound].lastIndex(of: "\n").map { text.index(after: $0) } ?? text.startIndex
+        var start = lineStart
+        for _ in 0..<contextBefore where start > text.startIndex {
+            let before = text.index(before: start) // the newline ending the previous line
+            start = text[..<before].lastIndex(of: "\n").map { text.index(after: $0) } ?? text.startIndex
+        }
+        if text.distance(from: start, to: anchor.lowerBound) <= visibleChars {
+            return start > text.startIndex ? String(text[start...]) : nil
+        }
         // Long line: cut to a word boundary about 60 characters before the match.
-        var cut = out.index(match.lowerBound, offsetBy: -60, limitedBy: lineStart) ?? lineStart
-        if cut > lineStart, let space = out[cut..<match.lowerBound].firstIndex(where: \.isWhitespace) { cut = out.index(after: space) }
-        return (cut > lineStart ? "…" : "") + out[cut...]
+        var cut = text.index(anchor.lowerBound, offsetBy: -60, limitedBy: lineStart) ?? lineStart
+        if cut > lineStart, let space = text[cut..<anchor.lowerBound].firstIndex(where: \.isWhitespace) { cut = text.index(after: space) }
+        lineStart = cut
+        return (cut > text.startIndex && text[text.index(before: cut)] != "\n" ? "…" : "") + text[lineStart...]
     }
 }

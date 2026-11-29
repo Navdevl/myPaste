@@ -53,8 +53,9 @@ Within each, whole words beat parts of words (`tom` before `tomorrow`). A clip w
 shown. A word that only matched the app or type (`link`, `slack`) drops out of the phrase, and the clip ranks
 just below the same match in the text.
 
-While searching, cards show the matching part of long clips (a couple of lines above the match) with every
-match highlighted, and link cards highlight it in the title and URL. Images matched by their text show a
+While searching, cards show the matching part of long clips (a couple of lines above the match). The phrase
+that matched, or the longest part of it, is highlighted strongly, your other words lightly, and lone
+connecting words not at all, and link cards highlight it in the title and URL. Images matched by their text show a
 caption with the match. Sensitive cards never get highlights or excerpts.
 
 As you type, a faded completion finishes the word from words in your history (never from sensitive clips),

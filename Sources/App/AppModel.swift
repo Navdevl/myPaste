@@ -122,23 +122,27 @@ final class AppModel: ObservableObject {
     }
 
     /// Search-aware preview of one of a card's texts: the part around the best match (when `excerpt`), with
-    /// every match highlighted. nil when not searching, for sensitive items (a search must never surface
+    /// the matched phrase highlighted strongly and other query words lightly. nil when not searching, for sensitive items (a search must never surface
     /// what a card blurs or masks), or when this text has no match, so the card renders it as usual.
     func searchPreview(_ item: ClipItem, _ field: String, text: String?, excerpt: Bool = true, limit: Int = 900) -> AttributedString? {
         guard !searchTerms.isEmpty, !item.isSensitive, let text, !text.isEmpty else { return nil }
         let key = "\(item.id)|\(field)"
         if let cached = previewCache[key] { return cached }
         let shown = String(((excerpt ? SearchRanker.excerpt(of: text, terms: searchTerms) : nil) ?? text).prefix(limit))
-        let ranges = SearchRanker.matchRanges(in: shown, terms: searchTerms)
+        let lit = SearchRanker.highlights(in: shown, terms: searchTerms)
         var result: AttributedString?
-        if !ranges.isEmpty {
+        if !lit.isEmpty {
             var attr = AttributedString(shown)
-            for r in ranges {
-                guard let ar = Range(r, in: attr) else { continue }
-                // Find-in-page style: legible on any card or theme.
-                attr[ar].backgroundColor = Color.yellow.opacity(0.85)
-                attr[ar].foregroundColor = .black
-                attr[ar].inlinePresentationIntent = .stronglyEmphasized
+            for h in lit {
+                guard let ar = Range(h.range, in: attr) else { continue }
+                if h.strong {
+                    // Find-in-page style: legible on any card or theme.
+                    attr[ar].backgroundColor = Color.yellow.opacity(0.85)
+                    attr[ar].foregroundColor = .black
+                    attr[ar].inlinePresentationIntent = .stronglyEmphasized
+                } else {
+                    attr[ar].backgroundColor = Color.yellow.opacity(0.3)
+                }
             }
             result = attr
         }

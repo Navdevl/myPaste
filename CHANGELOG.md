@@ -2,6 +2,12 @@
 
 Versions follow semver. The build number (CFBundleVersion) is the git commit count, stamped by `make app`.
 
+## 1.7.10 (2026-11-29)
+
+- Highlights follow the match: the whole phrase, or else the longest part of it ("the account"), is
+  highlighted strongly and the card's excerpt starts there; your other words get a light highlight. A lone
+  connecting word ("the", "and") is no longer lit all over the card.
+
 ## 1.7.9 (2026-11-29)
 
 - Search ranks in three groups: the whole phrase, then parts of it (two or more of the words side by side,

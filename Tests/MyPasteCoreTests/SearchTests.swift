@@ -91,6 +91,30 @@ import Testing
         #expect(try search(store, items, "tom") == ["meeting with Tom", "tomorrow then", "atomic"])
     }
 
+    @Test func highlightsFollowTheMatchedPhrase() {
+        let text = """
+        The PR's goal: open a BankingCircle account for the holder.
+        Two rules the goal implies
+        Intent-first
+        1. Name the owner once, when the account is opened
+        """
+        let terms = ["the", "account", "open"]
+        let lit = SearchRanker.highlights(in: text, terms: terms).map { ($0.strong, String(text[$0.range])) }
+        // The longest phrase part is strong; other words are light; a lone "the" is never lit.
+        #expect(lit.filter(\.0).map(\.1) == ["the account"])
+        #expect(lit.filter { !$0.0 }.map(\.1) == ["open", "account", "open"])
+        #expect(!lit.contains { $0.1.lowercased() == "the" })
+        // The excerpt starts two lines above the phrase, not at the first lone word.
+        #expect(SearchRanker.excerpt(of: text, terms: terms)?.hasPrefix("Two rules the goal implies") == true)
+    }
+
+    @Test func wholePhraseIsOneStrongHighlight() {
+        let text = "So the account opens today; the account was new."
+        let lit = SearchRanker.highlights(in: text, terms: ["the", "account", "opens"])
+        #expect(lit.map { String(text[$0.range]) } == ["the account opens", "account"])
+        #expect(lit.map(\.strong) == [true, false])
+    }
+
     @Test func connectingWordsHighlightOnlyAsWholeWords() {
         let s = "Tom and candy"
         #expect(SearchRanker.matchRanges(in: s, terms: ["and"]).map { String(s[$0]) } == ["and"])
