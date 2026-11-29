@@ -404,6 +404,18 @@ func runAll() async {
         await key(K.right, .maskCommand)    // ⌘→ to the end
         await key(K.delete, .maskCommand)   // ⌘⌫
         check(await waitFor(2) { value().isEmpty }, "⌘⌫ deleted to the start (got \"\(value())\")")
+        systemEvents(["keystroke \"old words\""])
+        await key(0, .maskCommand)          // ⌘A
+        systemEvents(["keystroke \"new\""])
+        check(await waitFor(2) { value() == "new" }, "⌘A selected everything, typing replaced it (got \"\(value())\")")
+        await key(0, .maskCommand)          // ⌘A
+        await key(7, .maskCommand)          // ⌘X
+        check(await waitFor(2) { value().isEmpty }, "⌘X cut it (got \"\(value())\")")
+        await key(9, .maskCommand)          // ⌘V
+        await key(9, .maskCommand)          // ⌘V
+        check(await waitFor(2) { value() == "newnew" }, "⌘V pasted it back twice (got \"\(value())\")")
+        await key(K.z, .maskCommand)        // ⌘Z
+        check(await waitFor(2) { value() != "newnew" }, "⌘Z undid typing (got \"\(value())\")")
         check(elements("strip").count > 0, "the strip stayed open")
         await closePanel()
     }

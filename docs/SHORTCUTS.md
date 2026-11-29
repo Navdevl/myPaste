@@ -16,7 +16,7 @@
 | ⌘1–9 (⇧ for plain) | Quick paste the Nth card |
 | Space | Quick Look |
 | ⌘⇧⌫ | Delete card (⌘Z undoes, up to 10, for 10 s) |
-| ⌘⌫ / ⌥⌫ | Delete text in the search field |
+| ⌘⌫ / ⌥⌫, ⌘A ⌘X ⌘V ⌘Z | Edit text in the search field (⌘C copies selected text there, otherwise the card) |
 | ⌘P / ⌘⇧P | Pin to last pinboard (or unpin) / pick a pinboard |
 | ⌘O | Open link / show file in Finder |
 | ⌘C / ⌥⌘C | Copy / copy as plain text, without pasting |

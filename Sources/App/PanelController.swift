@@ -226,8 +226,9 @@ final class PanelController: NSObject, NSWindowDelegate {
         if let editor = model.editor {
             if code == kVK_Escape { model.editor = nil; return true }
             if case .info = editor, code == kVK_ANSI_I, flags == .command { model.editor = nil; return true }
-            return false
+            return textCommand(ch, flags, copyAlways: true)
         }
+        if textCommand(ch, flags, copyAlways: false) { return true }
 
         switch (code, flags) {
         case (kVK_Escape, _):
@@ -290,7 +291,7 @@ final class PanelController: NSObject, NSWindowDelegate {
             switch ch {
             case "z":
                 // Undo a card delete; with no pending delete, ⌘Z undoes typing in the search field.
-                guard model.canUndo else { return false }
+                guard model.canUndo else { return sendToTextField(Selector(("undo:"))) }
                 model.undoDelete(); return true
             case "c": if let item { model.onCopy?(item, false) }; return true
             case "p": if let item { model.quickPin(item) }; return true
@@ -322,6 +323,34 @@ final class PanelController: NSObject, NSWindowDelegate {
             }
         }
         return false
+    }
+
+    // MARK: Text editing
+
+    /// The app has no Edit menu (it's a menu-bar app), and Select All / Cut / Paste / Undo reach a text
+    /// field through that menu's key equivalents, so send them to the focused field ourselves.
+    /// ⌘C copies the field's selection when there is one; otherwise it stays "copy the selected card",
+    /// except in editors (`copyAlways`), where it always belongs to the text.
+    private func textCommand(_ ch: String, _ flags: NSEvent.ModifierFlags, copyAlways: Bool) -> Bool {
+        let action: Selector?
+        switch (ch, flags) {
+        case ("a", .command): action = #selector(NSText.selectAll(_:))
+        case ("x", .command): action = #selector(NSText.cut(_:))
+        case ("v", .command): action = #selector(NSText.paste(_:))
+        case ("z", [.command, .shift]): action = Selector(("redo:"))
+        case ("c", .command):
+            let selection = (panel.firstResponder as? NSTextView)?.selectedRange().length ?? 0
+            action = copyAlways || selection > 0 ? #selector(NSText.copy(_:)) : nil
+        default: action = nil
+        }
+        guard let action else { return false }
+        return sendToTextField(action)
+    }
+
+    /// Sends `action` up the responder chain from the focused text field. False when no field has focus.
+    private func sendToTextField(_ action: Selector) -> Bool {
+        guard panel.firstResponder is NSText else { return false }
+        return NSApp.sendAction(action, to: nil, from: panel)
     }
 
     // MARK: Quick Look

@@ -2,6 +2,11 @@
 
 Versions follow semver. The build number (CFBundleVersion) is the git commit count, stamped by `make app`.
 
+## 1.7.7 (2026-11-29)
+
+- ⌘A, ⌘X, ⌘V, ⌘Z and ⇧⌘Z work in the search field and in the rename, tags, edit and filter boxes. ⌘C copies
+  selected text in the search field; with nothing selected there it still copies the selected card.
+
 ## 1.7.6 (2026-11-29)
 
 - Search ranks results: the exact phrase first, then any case, then `odd_even` / `oddEven`, then the words on
