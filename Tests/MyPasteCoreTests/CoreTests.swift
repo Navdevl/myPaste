@@ -157,6 +157,44 @@ private func reason(_ s: String) -> SensitiveDetector.Reason? { SensitiveDetecto
         #expect(try store.item(id: s) == nil)
     }
 
+    @Test func sensitiveNeverExpiresWithoutTTL() throws {
+        let store = try ClipStore(directory: dir)
+        let s = try store.insert(NewCapture(kind: .text, text: "482913", contentHash: "s", sensitiveReason: "otp"),
+                                 sensitiveTTL: nil, now: t0)
+        #expect(try store.item(id: s)!.isSensitive)
+        #expect(try store.item(id: s)!.expiresAt == nil)
+        try store.prune(RetentionPolicy(maxItems: 1000, maxDays: 30), now: t0.addingTimeInterval(86_400))
+        #expect(try store.item(id: s) != nil)
+    }
+
+    @Test func syncSensitiveExpiry() throws {
+        let store = try ClipStore(directory: dir)
+        let s = try text(store, "482913", hash: "s", sensitive: "otp")   // expires at t0 + 600
+        let plain = try text(store, "hello", hash: "p")
+
+        // Turning expiry off rescues an item that already had a timer.
+        #expect(try store.syncSensitiveExpiry(ttl: nil, now: t0) == 1)
+        try store.prune(RetentionPolicy(maxItems: 1000, maxDays: 30), now: t0.addingTimeInterval(700))
+        #expect(try store.item(id: s) != nil)
+
+        // Turning it back on starts a fresh timer from now, and never touches non-sensitive items.
+        let now = t0.addingTimeInterval(1000)
+        #expect(try store.syncSensitiveExpiry(ttl: 300, now: now) == 1)
+        #expect(try store.item(id: plain)!.expiresAt == nil)
+        #expect(try store.syncSensitiveExpiry(ttl: 300, now: now) == 0)   // existing timers are kept
+        try store.prune(RetentionPolicy(maxItems: 1000, maxDays: 30), now: now.addingTimeInterval(301))
+        #expect(try store.item(id: s) == nil)
+        #expect(try store.item(id: plain) != nil)
+    }
+
+    @Test func rescanWithoutTTLFlagsButKeeps() throws {
+        let store = try ClipStore(directory: dir)
+        let pan = try store.insert(NewCapture(kind: .text, text: "ABCPE1234F", contentHash: "pan"), sensitiveTTL: nil, now: t0)
+        #expect(try store.rescanSensitive(ttl: nil, now: t0) == 1)
+        #expect(try store.item(id: pan)!.isSensitive)
+        #expect(try store.item(id: pan)!.expiresAt == nil)
+    }
+
     @Test func retentionNeverTouchesPinned() throws {
         let store = try ClipStore(directory: dir)
         let pinned = try text(store, "keep me", hash: "p")

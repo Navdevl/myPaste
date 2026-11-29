@@ -166,8 +166,9 @@ public final class ClipStore {
     // MARK: Writes
 
     /// Inserts a capture, or bumps the existing item with identical content to the front.
+    /// A nil `sensitiveTTL` means sensitive items never expire.
     @discardableResult
-    public func insert(_ c: NewCapture, sensitiveTTL: TimeInterval, now: Date = Date()) throws -> Int64 {
+    public func insert(_ c: NewCapture, sensitiveTTL: TimeInterval?, now: Date = Date()) throws -> Int64 {
         let t = now.timeIntervalSince1970
         if let existing = try dbQueue.read({ db in
             try Int64.fetchOne(db, sql: "SELECT id FROM item WHERE contentHash = ? LIMIT 1", arguments: [c.contentHash])
@@ -200,7 +201,7 @@ public final class ClipStore {
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, arguments: [uuid, c.kind.rawValue, c.text, c.sourceBundleID, c.sourceAppName, t, t, size,
                              c.imageWidth, c.imageHeight, sensitive, c.sensitiveReason,
-                             sensitive ? t + sensitiveTTL : nil, c.contentHash,
+                             sensitive ? sensitiveTTL.map { t + $0 } : nil, c.contentHash,
                              c.rtf != nil, c.html != nil, c.imagePNG != nil,
                              c.filePaths.isEmpty ? nil : Self.encodePaths(c.filePaths)])
             let id = db.lastInsertedRowID
@@ -330,9 +331,10 @@ public final class ClipStore {
     }
 
     /// Re-runs sensitive detection over unflagged text items, e.g. after the detector learns new
-    /// identifier types. Newly flagged items get the normal expiry from `now` (pinned items are kept).
+    /// identifier types. Newly flagged items get the normal expiry from `now`, or none when `ttl` is nil
+    /// (pinned items are kept either way).
     @discardableResult
-    public func rescanSensitive(ttl: TimeInterval, now: Date = Date()) throws -> Int {
+    public func rescanSensitive(ttl: TimeInterval?, now: Date = Date()) throws -> Int {
         let rows = try dbQueue.read { db in
             try Row.fetchAll(db, sql: """
             SELECT id, text FROM item WHERE isSensitive = 0 AND text IS NOT NULL
@@ -349,7 +351,7 @@ public final class ClipStore {
                 try db.execute(sql: """
                 UPDATE item SET isSensitive = 1, sensitiveReason = ?, expiresAt = ?,
                                 kind = CASE WHEN ? THEN 'text' ELSE kind END WHERE id = ?
-                """, arguments: [reason.rawValue, now.timeIntervalSince1970 + ttl, reason.isIdentifier, id])
+                """, arguments: [reason.rawValue, ttl.map { now.timeIntervalSince1970 + $0 }, reason.isIdentifier, id])
                 try Self.reindex(db, id)
             }
         }
@@ -357,6 +359,24 @@ public final class ClipStore {
     }
 
     // MARK: Retention
+
+    /// Brings stored expiries in line with the sensitive-expiry setting. Off (nil) clears every expiry so
+    /// prune keeps flagged items; on gives flagged items without an expiry a fresh one from `now`.
+    /// Existing expiries are left as they are.
+    @discardableResult
+    public func syncSensitiveExpiry(ttl: TimeInterval?, now: Date = Date()) throws -> Int {
+        let changed: Int = try dbQueue.write { db in
+            if let ttl {
+                try db.execute(sql: "UPDATE item SET expiresAt = ? WHERE isSensitive = 1 AND expiresAt IS NULL",
+                               arguments: [now.timeIntervalSince1970 + ttl])
+            } else {
+                try db.execute(sql: "UPDATE item SET expiresAt = NULL WHERE expiresAt IS NOT NULL")
+            }
+            return db.changesCount
+        }
+        if changed > 0 { onChange?() }
+        return changed
+    }
 
     /// Deletes expired sensitive items and unpinned items beyond the count or age limit.
     @discardableResult

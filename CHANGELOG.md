@@ -2,6 +2,13 @@
 
 Versions follow semver. The build number (CFBundleVersion) is the git commit count, stamped by `make app`.
 
+## 1.7.4 (2026-11-29)
+
+- Sensitive items no longer expire by default. They are still blurred or masked, but stay in history like
+  everything else. Settings → History → Sensitive items → Delete after has a new "Never" option (the default);
+  pick a time to get the old behaviour back. Turning expiry off also clears the timer on items already flagged.
+- History keeps up to 10,000 items by default (was 1,000), and 10,000 is now an option in Settings → History.
+
 ## 1.7.3 (2026-11-06)
 
 - ⌘M and the ⋯ button now open a card panel styled like the pin picker: every action with a coloured icon and its key, in two columns. Type to filter, ↑↓ ←→ ↩ to choose, Esc to close. "Pin to…" opens the pin picker. Right-click is still the native menu, with the keys in its titles.

@@ -52,11 +52,13 @@ final class Preferences: ObservableObject {
     @Published var soundDeleteChoice: String { didSet { d.set(soundDeleteChoice, forKey: "soundDeleteChoice") } }
 
     var retention: RetentionPolicy { RetentionPolicy(maxItems: maxItems, maxDays: maxDays) }
-    var sensitiveTTL: TimeInterval { TimeInterval(sensitiveMinutes * 60) }
+    /// nil when sensitive items never expire (sensitiveMinutes == 0, the default).
+    var sensitiveTTL: TimeInterval? { Self.sensitiveTTL(minutes: sensitiveMinutes) }
+    static func sensitiveTTL(minutes: Int) -> TimeInterval? { minutes > 0 ? TimeInterval(minutes * 60) : nil }
 
     private init() {
         d.register(defaults: [
-            "maxItems": 1000, "maxDays": 30, "sensitiveMinutes": 10,
+            "maxItems": 10_000, "maxDays": 30, "sensitiveMinutes": 0,
             "excludedBundleIDs": Self.defaultExcluded,
             "linkPreviews": true, "ocr": true, "directPaste": true, "capturePaused": false,
             "smartActions": true,

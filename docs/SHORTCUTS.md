@@ -51,8 +51,9 @@ when you paste it; the caret lands at `{cursor}`.
 ## Privacy
 
 OTPs, API keys, JWTs, private keys and password-like text are blurred. PAN, Aadhaar, IFSC, UPI IDs, account
-and card numbers are always masked in previews (e.g. `••••1234`). All of them expire after a few minutes
-unless pinned, and you can still find them by searching for what they are ("ifsc", "api key").
+and card numbers are always masked in previews (e.g. `••••1234`). You can still find them by searching for
+what they are ("ifsc", "api key"). They follow normal retention unless you set Settings → History → Sensitive
+items → Delete after (off by default); pinned items never expire.
 
 ## Everything else
 

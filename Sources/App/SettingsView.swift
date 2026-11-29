@@ -478,7 +478,7 @@ private struct HistoryPane: View {
         Card(title: "Keep unpinned history for") {
             Row(title: "At most") {
                 Picker("", selection: $prefs.maxItems) {
-                    ForEach([200, 500, 1000, 2000, 5000], id: \.self) { Text("\($0) items").tag($0) }
+                    ForEach([200, 500, 1000, 2000, 5000, 10_000], id: \.self) { Text("\($0) items").tag($0) }
                 }.labelsHidden().fixedSize()
             }
             Divider()
@@ -492,7 +492,7 @@ private struct HistoryPane: View {
         Card(title: "Sensitive items") {
             Row(title: "Delete after", detail: "OTPs, keys, cards, PAN/Aadhaar/account numbers, password-like text") {
                 Picker("", selection: $prefs.sensitiveMinutes) {
-                    ForEach([1, 5, 10, 30, 60, 240], id: \.self) { Text("\($0) min").tag($0) }
+                    ForEach([0, 1, 5, 10, 30, 60, 240], id: \.self) { Text($0 == 0 ? "Never" : "\($0) min").tag($0) }
                 }.labelsHidden().fixedSize()
             }
         }
@@ -530,9 +530,9 @@ private struct PrivacyPane: View {
                 .font(.caption).foregroundStyle(.secondary)
         }
         Card(title: "Sensitive detection") {
-            Label("PAN, Aadhaar, IFSC, UPI IDs, account and card numbers are masked in previews (e.g. ••••1234) and expire.", systemImage: "lock.shield.fill")
+            Label("PAN, Aadhaar, IFSC, UPI IDs, account and card numbers are masked in previews (e.g. ••••1234).", systemImage: "lock.shield.fill")
                 .font(.callout)
-            Label("OTPs, API keys, JWTs, private keys and password-like text are blurred and expire.", systemImage: "eye.slash.fill")
+            Label("OTPs, API keys, JWTs, private keys and password-like text are blurred.\nThey are deleted early only if you set a time in History → Sensitive items (off by default).", systemImage: "eye.slash.fill")
                 .font(.callout)
         }
         Card(title: "Enrichment") {

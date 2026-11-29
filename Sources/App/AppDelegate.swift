@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let doubleCtrl = DoubleTapDetector(modifier: .control)
     private var globalPicker: GlobalPinPicker!
     private var prefsObserver: AnyCancellable?
+    private var sensitiveExpiryObserver: AnyCancellable?
 
     /// MYPASTE_DATA_DIR lets a test instance run against a throwaway database.
     static var dataDirectory: URL {
@@ -81,9 +82,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         do {
             let flagged = try store.rescanSensitive(ttl: prefs.sensitiveTTL)
             if flagged > 0 { AppLog.info("Rescan flagged \(flagged) existing items as sensitive") }
+            try store.syncSensitiveExpiry(ttl: prefs.sensitiveTTL)
             try store.prune(prefs.retention)
         } catch {
             AppLog.error("Startup maintenance failed", error)
+        }
+        // @Published emits before the property changes, so use the emitted value, not prefs.sensitiveTTL.
+        sensitiveExpiryObserver = prefs.$sensitiveMinutes.dropFirst().removeDuplicates().sink { [weak self] minutes in
+            guard let self else { return }
+            do { try self.store.syncSensitiveExpiry(ttl: Preferences.sensitiveTTL(minutes: minutes)) }
+            catch { AppLog.error("Updating sensitive expiry failed", error) }
         }
         pruneTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             guard let self else { return }
