@@ -50,8 +50,8 @@ import Testing
             "Dear Tom and Jerry, see you",         // 1 exact phrase, any case
             "dear tom and jerrys",                 // 2 phrase, but the last word runs on
             "Dear Tom, and Jerry",                 // 3 same words, punctuation between
-            "dear tom said hi and jerry laughed",  // 4 apart, in order, one line
-            "Tom and Jerry, my dear",              // 5 close, wrong order
+            "dear tom said hi and jerry laughed",  // 4 two-word part: "dear tom"
+            "Tom and Jerry, my dear",              // 5 three-word part: "tom and jerry"
             "Tom & Jerry, dear",                   // 6 no "and": still found, below
             "tomorrow candy jerrycan dearest",     // 7 only parts of words
         ]
@@ -59,8 +59,31 @@ import Testing
         let hits = try search(store, items, "dear tom and jerry")
         #expect(Array(hits.prefix(4)) == Array(texts.prefix(4)))
         #expect(hits.count == texts.count)
-        #expect(hits.firstIndex(of: texts[4])! < hits.firstIndex(of: texts[5])!)
-        #expect(hits.last == texts[7])
+        #expect(hits.firstIndex(of: texts[5])! < hits.firstIndex(of: texts[4])!) // longer part first
+        #expect(hits.last == texts[7])                                          // "c-and jerry-can" isn't a part
+    }
+
+    @Test func wholePhraseThenPartsThenWordsApart() throws {
+        let texts = [
+            "so the account opens tomorrow",          // 0 whole phrase
+            "check if account opens on time",          // 1 part "account opens", other words here too
+            "the account was frozen",                  // 2 part "the account", no "opens"
+            "account opens soon",                      // 3 part "account opens", no "the"
+            "opens up the shared account",             // 4 every word, apart
+            "nothing about it, just an account",       // 5 one word only: not shown
+        ]
+        let (store, items) = try store(texts.reversed().map { ($0, nil) })
+        let hits = try search(store, items, "the account opens")
+        #expect(hits.first == texts[0])
+        #expect(hits.firstIndex(of: texts[1])! < hits.firstIndex(of: texts[3])!) // all words beat a part alone
+        for part in [texts[1], texts[2], texts[3]] { #expect(hits.firstIndex(of: part)! < hits.firstIndex(of: texts[4])!) }
+        #expect(hits.last == texts[4])
+        #expect(!hits.contains(texts[5]))
+    }
+
+    @Test func punctuatedPhraseSitsJustBelowTheCleanOne() throws {
+        let (store, items) = try store([("account_opens fast", nil), ("account opens fast", nil), ("account is open", nil)])
+        #expect(try search(store, items, "account opens") == ["account opens fast", "account_opens fast"])
     }
 
     @Test func wholeWordsBeatPartsOfWords() throws {

@@ -40,14 +40,18 @@ Search everywhere). Words match text, titles, file names, link titles and text i
 also the start of a word in the clip's source app or type: `slack naveen` finds clips copied from Slack that
 mention Naveen.
 
-Results are ordered best match first, then most recent. For `dear tom and jerry`:
+Results are ordered best match first, then most recent. For `the account opens`:
 
-1. the phrase itself: as whole words before running into another word (`jerrys`), as typed before other case
-2. the same words with punctuation, `_ - . /` or camelCase between them: `Dear Tom, and Jerry`, `odd_even`
-3. the words apart: closer together, in the typed order and on one line rank higher; whole words beat parts
-   of words (`tom` before `tomorrow`)
-4. clips missing a connecting word (and, the, of, to…): `Tom & Jerry, dear`
-5. a word that only matched the app or type ranks just below the same match in the text
+1. the whole phrase: `the account opens`; with punctuation, `_ - . /` or camelCase between the words
+   (`account_opens`) just below
+2. part of the phrase: two or more of the words side by side in the typed order (`the account`,
+   `account opens`), longer parts first. These show even when the other words are missing.
+3. every word, apart: closer together, in the typed order and on one line rank higher. Connecting words
+   (and, the, of, to…) may be missing.
+
+Within each, whole words beat parts of words (`tom` before `tomorrow`). A clip with just one of the words isn't
+shown. A word that only matched the app or type (`link`, `slack`) drops out of the phrase, and the clip ranks
+just below the same match in the text.
 
 While searching, cards show the matching part of long clips (a couple of lines above the match) with every
 match highlighted, and link cards highlight it in the title and URL. Images matched by their text show a

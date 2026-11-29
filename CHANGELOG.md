@@ -2,6 +2,12 @@
 
 Versions follow semver. The build number (CFBundleVersion) is the git commit count, stamped by `make app`.
 
+## 1.7.9 (2026-11-29)
+
+- Search ranks in three groups: the whole phrase, then parts of it (two or more of the words side by side,
+  longer parts first, shown even when the other words are missing), then every word apart. "the account opens"
+  now also finds clips with just "the account" or "account opens", below the full phrase.
+
 ## 1.7.8 (2026-11-29)
 
 - Better search ranking. Whole words now beat parts of words ("tom" ranks Tom above tomorrow and atomic), and

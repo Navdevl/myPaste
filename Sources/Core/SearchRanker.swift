@@ -4,12 +4,15 @@ import Darwin
 /// Full-text search ranking, match highlighting and excerpts for the strip.
 ///
 /// A term matches an item when it is in the item's searchable text (found by ClipStore's FTS index) or
-/// starts a word of the item's details (source app, kind). Results are ordered by how well the text
-/// matches the whole query, best first; the caller's order (most recent first) breaks ties.
+/// starts a word of the item's details (source app, kind). For "the account opens", results come in bands:
+///
+/// - Whole phrase, 84–97: "the account opens"; punctuation or `_`/camelCase between the words just below.
+/// - Part of the phrase, 52–82: two or more of the words side by side in the typed order ("the account",
+///   "account opens"), longer parts first. Shown even when the other words are missing.
+/// - Words apart, 0–50: every word present (connecting words may be missing), closer and in order first.
+///
+/// Within a band, whole words beat parts of words; the caller's order (most recent first) breaks ties.
 public enum SearchRanker {
-    /// Score bands, best first. A phrase match (90–99) always beats a normalized one (80–86), which
-    /// always beats words found apart (0–78). Within a band, whole words beat word prefixes beat parts of
-    /// words, and nearer, in-order, same-line words beat scattered ones.
     static let detailsPenalty = 5.0
     static let detailsOnlyScore = 5.0
     /// Scoring looks at this much of an item's text; the FTS index still finds matches beyond it.
@@ -25,10 +28,11 @@ public enum SearchRanker {
         text.split(whereSeparator: \.isWhitespace).map(String.init)
     }
 
-    /// Filters `items` to those where every term (connecting words aside) matches the text or the details,
-    /// ordered by score. `textMatches[i]` holds the ids whose indexed text contains `terms[i]`.
+    /// Filters and orders `items` for the query (see the bands above).
+    /// `textMatches[i]` holds the ids whose indexed text contains `terms[i]`.
     public static func rank(_ items: [ClipItem], terms: [String], textMatches: [Set<Int64>]) -> [ClipItem] {
         guard !terms.isEmpty, textMatches.count == terms.count else { return items }
+        let n = terms.count
         let optional = terms.map { optionalWords.contains($0.lowercased()) }
         let hasRequired = optional.contains(false)
         // Few distinct app/kind combinations exist, so match each against the terms once.
@@ -41,28 +45,31 @@ public enum SearchRanker {
             return flags
         }
         var scored: [(score: Double, index: Int, item: ClipItem)] = []
+        var inText = [Bool](repeating: false, count: n)
+        var byDetails = [Bool](repeating: false, count: n)
         for (index, item) in items.enumerated() {
-            var textTerms: [String] = []
-            var usedDetails = false
+            var allPresent = true
             var missing = 0
-            var ok = true
-            for (i, term) in terms.enumerated() {
-                if textMatches[i].contains(item.id) {
-                    textTerms.append(term)
-                } else if detailsMatches(item)[i] {
-                    usedDetails = true
-                } else if hasRequired, optional[i] {
-                    missing += 1
-                } else {
-                    ok = false
-                    break
-                }
+            for i in 0..<n {
+                inText[i] = textMatches[i].contains(item.id)
+                byDetails[i] = !inText[i] && detailsMatches(item)[i]
+                if inText[i] || byDetails[i] { continue }
+                if hasRequired, optional[i] { missing += 1 } else { allPresent = false }
             }
-            guard ok else { continue }
-            var score = textTerms.isEmpty ? detailsOnlyScore : self.score(of: textTerms, bytes: searchableBytes(item))
-            if usedDetails { score -= detailsPenalty }
-            // A missing connecting word breaks the phrase: cap below the phrase bands.
-            if missing > 0 { score = min(score, 78) - 2 * Double(missing) }
+            // Without every word, only a part of the phrase can qualify: two neighbouring words in the text.
+            let hasPair = n >= 2 && (0..<(n - 1)).contains { inText[$0] && inText[$0 + 1] }
+            guard allPresent || hasPair else { continue }
+            // Words the text has to supply, in typed order; words matched by the app or kind drop out.
+            let wanted = (0..<n).filter { !byDetails[$0] }
+            var score: Double
+            if wanted.isEmpty {
+                score = detailsOnlyScore
+            } else {
+                guard let s = self.score(of: wanted.map { terms[$0] }, present: wanted.map { inText[$0] },
+                                         bytes: searchableBytes(item), allPresent: allPresent, missing: missing) else { continue }
+                score = s
+            }
+            if byDetails.contains(true) { score -= detailsPenalty }
             scored.append((score, index, item))
         }
         scored.sort { $0.score != $1.score ? $0.score > $1.score : $0.index < $1.index }
@@ -114,21 +121,61 @@ public enum SearchRanker {
     /// How well `terms` match `text`, 0–99. See the bands above.
     /// Works on lowercased UTF-8 bytes with memmem: String searches with case folding were ~30x slower.
     public static func score(of terms: [String], in text: String) -> Double {
-        score(of: terms, bytes: Array(text.utf8.prefix(scoreScanLimit)))
+        score(of: terms, present: terms.map { _ in true }, bytes: Array(text.utf8.prefix(scoreScanLimit)),
+              allPresent: true, missing: 0) ?? 0
     }
 
-    static func score(of terms: [String], bytes raw: [UInt8]) -> Double {
+    /// Score in the bands above, or nil when the text has neither a part of the phrase nor every word.
+    /// `present[i]` says whether `terms[i]` is in the text at all; `missing` counts absent connecting words.
+    static func score(of terms: [String], present: [Bool], bytes raw: [UInt8], allPresent: Bool, missing: Int) -> Double? {
+        let n = terms.count
         let hay = lowered(raw)
-        let phrase = terms.joined(separator: " ")
-        let needle = lowered(Array(phrase.utf8))
-        if let fit = bestFit(needle, in: hay) {
-            return 90 + 6 * fit + (find(Array(phrase.utf8), in: raw, from: 0) != nil ? 1 : 0)
+        var normHay: [UInt8]?
+        func normalizedHay() -> [UInt8] {
+            if let normHay { return normHay }
+            let built = normalizedBytes(raw)
+            normHay = built
+            return built
         }
-        if terms.count > 1 || needle.contains(where: { !isWordByte($0) && $0 != 0x20 }) {
-            let n = normalizedBytes(Array(phrase.utf8))
-            if !n.isEmpty, let fit = bestFit(n, in: normalizedBytes(raw)) { return 80 + 6 * fit }
+        func phraseFit(_ words: ArraySlice<String>) -> (fit: Double, clean: Bool)? {
+            let phrase = words.joined(separator: " ")
+            if let fit = bestFit(lowered(Array(phrase.utf8)), in: hay) { return (fit, true) }
+            let norm = normalizedBytes(Array(phrase.utf8))
+            if !norm.isEmpty, words.count > 1 || phrase.contains(where: { !$0.isLetter && !$0.isNumber }),
+               let fit = bestFit(norm, in: normalizedHay()) { return (fit, false) }
+            return nil
         }
-        return 78 * scattered(terms.map { lowered(Array($0.utf8)) }, in: hay)
+
+        // Whole phrase.
+        if allPresent, missing == 0, let m = phraseFit(terms[...]) {
+            if m.clean {
+                let phrase = terms.joined(separator: " ")
+                return 90 + 6 * m.fit + (find(Array(phrase.utf8), in: raw, from: 0) != nil ? 1 : 0)
+            }
+            return 84 + 5 * m.fit
+        }
+
+        // Part of the phrase: the longest run of neighbouring words, at least two, that touches a word boundary.
+        if n >= 2 {
+            for k in stride(from: n - 1, through: 2, by: -1) {
+                var best: (fit: Double, clean: Bool)?
+                for start in 0...(n - k) where present[start..<(start + k)].allSatisfy({ $0 }) {
+                    guard let m = phraseFit(terms[start..<(start + k)]), m.fit > 0 else { continue }
+                    if best == nil || (m.clean && !best!.clean) || (m.clean == best!.clean && m.fit > best!.fit) { best = m }
+                }
+                if let best {
+                    let length = n > 3 ? 24 * Double(k - 2) / Double(n - 3) : 0
+                    let rest = allPresent && missing == 0 ? 2.0 : 0 // the other words are in the clip too
+                    return 52 + length + 4 * best.fit + rest - (best.clean ? 0 : 2)
+                }
+            }
+        }
+
+        // Words apart.
+        guard allPresent else { return nil }
+        let found = zip(terms, present).filter(\.1).map { lowered(Array($0.0.utf8)) }
+        guard !found.isEmpty else { return nil }
+        return 50 * scattered(found, in: hay) - 2 * Double(missing)
     }
 
     // MARK: Byte helpers
