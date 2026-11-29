@@ -43,6 +43,36 @@ import Testing
         ])
     }
 
+    @Test func dearTomAndJerry() throws {
+        // Inserted so recency would put the weakest matches first.
+        let texts = [
+            "dear tom and jerry",                  // 0 exact, whole words, same case
+            "Dear Tom and Jerry, see you",         // 1 exact phrase, any case
+            "dear tom and jerrys",                 // 2 phrase, but the last word runs on
+            "Dear Tom, and Jerry",                 // 3 same words, punctuation between
+            "dear tom said hi and jerry laughed",  // 4 apart, in order, one line
+            "Tom and Jerry, my dear",              // 5 close, wrong order
+            "Tom & Jerry, dear",                   // 6 no "and": still found, below
+            "tomorrow candy jerrycan dearest",     // 7 only parts of words
+        ]
+        let (store, items) = try store(texts.reversed().map { ($0, nil) })
+        let hits = try search(store, items, "dear tom and jerry")
+        #expect(Array(hits.prefix(4)) == Array(texts.prefix(4)))
+        #expect(hits.count == texts.count)
+        #expect(hits.firstIndex(of: texts[4])! < hits.firstIndex(of: texts[5])!)
+        #expect(hits.last == texts[7])
+    }
+
+    @Test func wholeWordsBeatPartsOfWords() throws {
+        let (store, items) = try store([("meeting with Tom", nil), ("tomorrow then", nil), ("atomic", nil)])
+        #expect(try search(store, items, "tom") == ["meeting with Tom", "tomorrow then", "atomic"])
+    }
+
+    @Test func connectingWordsHighlightOnlyAsWholeWords() {
+        let s = "Tom and candy"
+        #expect(SearchRanker.matchRanges(in: s, terms: ["and"]).map { String(s[$0]) } == ["and"])
+    }
+
     @Test func recencyBreaksTies() throws {
         let (store, items) = try store([("alpha one", nil), ("alpha two", nil), ("alpha three", nil)])
         #expect(try search(store, items, "alpha") == ["alpha three", "alpha two", "alpha one"])

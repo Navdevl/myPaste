@@ -40,12 +40,13 @@ Search everywhere). Words match text, titles, file names, link titles and text i
 also the start of a word in the clip's source app or type: `slack naveen` finds clips copied from Slack that
 mention Naveen.
 
-Results are ordered best match first, then most recent. For `odd even`:
+Results are ordered best match first, then most recent. For `dear tom and jerry`:
 
-1. `odd even` exactly as typed, then in any case (`ODD Even`)
-2. with `_ - . /` or camelCase between the words: `odd_even`, `oddEven`
-3. both words on one line, in order: `odd or even`
-4. both words anywhere in the clip
+1. the phrase itself: as whole words before running into another word (`jerrys`), as typed before other case
+2. the same words with punctuation, `_ - . /` or camelCase between them: `Dear Tom, and Jerry`, `odd_even`
+3. the words apart: closer together, in the typed order and on one line rank higher; whole words beat parts
+   of words (`tom` before `tomorrow`)
+4. clips missing a connecting word (and, the, of, to…): `Tom & Jerry, dear`
 5. a word that only matched the app or type ranks just below the same match in the text
 
 While searching, cards show the matching part of long clips (a couple of lines above the match) with every

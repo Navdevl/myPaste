@@ -2,6 +2,15 @@
 
 Versions follow semver. The build number (CFBundleVersion) is the git commit count, stamped by `make app`.
 
+## 1.7.8 (2026-11-29)
+
+- Better search ranking. Whole words now beat parts of words ("tom" ranks Tom above tomorrow and atomic), and
+  words found apart are graded by how close together they are, whether they're in the typed order and on one
+  line, instead of all tying and falling back to most recent.
+- Connecting words (and, the, of, to…) are optional: "dear tom and jerry" also finds "Tom & Jerry, dear",
+  ranked below clips that have every word. They're highlighted only as whole words, so "candy" isn't lit up.
+- Ranking runs on raw bytes: ~6–20 ms per keystroke at 10,000 items (was up to seconds in the worst case).
+
 ## 1.7.7 (2026-11-29)
 
 - ⌘A, ⌘X, ⌘V, ⌘Z and ⇧⌘Z work in the search field and in the rename, tags, edit and filter boxes. ⌘C copies
